@@ -1,0 +1,66 @@
+steps:
+  # Step 1: Install dependencies and run tests
+  - name: python:3.11-slim
+    id: test
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        pip install -r requirements.txt
+        pytest tests/ -v --tb=short
+
+  # Step 2: Build Docker image
+  - name: gcr.io/cloud-builders/docker
+    id: build
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/crm-repo/crm-api:$COMMIT_SHA
+      - .
+    waitFor: [test]
+
+  # Step 3: Push to Artifact Registry
+  - name: gcr.io/cloud-builders/docker
+    id: push
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/crm-repo/crm-api:$COMMIT_SHA
+    waitFor: [build]
+
+  # Step 4: Deploy to GKE
+  - name: gcr.io/cloud-builders/kubectl
+    id: deploy
+    args:
+      - set
+      - image
+      - deployment/crm-api
+      - crm-api=${_REGION}-docker.pkg.dev/$PROJECT_ID/crm-repo/crm-api:$COMMIT_SHA
+      - -n
+      - crm
+    env:
+      - CLOUDSDK_COMPUTE_REGION=${_REGION}
+      - CLOUDSDK_CONTAINER_CLUSTER=${_ENVIRONMENT}-crm-gke
+    waitFor: [push]
+
+  # Step 5: Verify rollout
+  - name: gcr.io/cloud-builders/kubectl
+    id: verify
+    args:
+      - rollout
+      - status
+      - deployment/crm-api
+      - -n
+      - crm
+      - --timeout=300s
+    env:
+      - CLOUDSDK_COMPUTE_REGION=${_REGION}
+      - CLOUDSDK_CONTAINER_CLUSTER=${_ENVIRONMENT}-crm-gke
+    waitFor: [deploy]
+
+substitutions:
+  _REGION: europe-west2
+  _ENVIRONMENT: dev
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8

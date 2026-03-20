@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crm-api
+  namespace: crm
+  labels:
+    app: crm-api
+    cloud: aws
+    environment: dev
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: crm-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: crm-api
+        cloud: aws
+    spec:
+      containers:
+        - name: crm-api
+          image: <ECR_REGISTRY>/crm-api:latest
+          ports:
+            - containerPort: 5000
+          env:
+            - name: CLOUD_PROVIDER
+              value: aws
+            - name: CLOUD_REGION
+              value: eu-west-2
+            - name: DB_BACKEND
+              value: rds-postgresql
+          envFrom:
+            - secretRef:
+                name: crm-db-secrets
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crm-api
+  namespace: crm
+spec:
+  selector:
+    app: crm-api
+  ports:
+    - port: 80
+      targetPort: 5000
+  type: ClusterIP
